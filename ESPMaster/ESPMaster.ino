@@ -108,6 +108,7 @@ const char* otaPassword = "";
 //Change this to your timezone, use the TZ database name
 //https://en.wikipedia.org/wiki/List_of_tz_database_time_zones
 const char* timezoneString = "Europe/London";
+//const char* timezoneString = "America/Chicago";   // example: US Central Time
 // timezonePosix: Defines time zone rules in POSIX format. Empty here, so no custom rules are applied.
 // Example for Central European Time: const char* timezonePosix = "CET-1CEST,M3.5.0,M10.5.0/3";
 const char* timezonePosix = "";
@@ -121,6 +122,7 @@ const char* timezoneServer = "";
 //Complete table with every char: https://github.com/ropg/ezTime#getting-date-and-time
 const char* dateFormat = "d.m.Y"; //Examples: d.m.Y -> 11.09.2021, D M y -> SAT SEP 21
 const char* clockFormat = "H:i"; //Examples: H:i -> 21:19, h:ia -> 09:19PM
+//const char* clockFormat = "h:ia"; //example: 12-hour AM/PM (North American convention)
 
 //How long to show a message for when a scheduled message is shown for
 const int scheduledMessageDisplayTimeMillis = 7500;
