@@ -46,6 +46,11 @@ int currentlyrotating = 0; // 1 = drum is currently rotating, 0 = drum is standi
 int stepperSpeed = 10; //current speed of stepper, value only for first homing
 int eeAddress = 0;   //EEPROM address for calibration offset
 int calOffset;       //Offset for calibration in steps, stored in EEPROM, gets read in setup
+int eeAddressSteps = sizeof(int); // EEPROM address for calibrated steps/rev (right after offset)
+int calSteps = -1;               // -1 means “not set” in EEPROM
+int effectiveSteps = STEPS;      // used in motion math (overrides STEPS if calSteps > 0)
+
+
 int receivedNumber = 0;
 int i2cAddress;
 
@@ -80,6 +85,7 @@ void setup() {
   Wire.onRequest(requestEvent); //call-funtion if master requests unit state
 
   getOffset();     //get calibration offset from EEPROM
+  getCalSteps();   //override STEPS with EEPROM calSteps when present
   calibrate(true); //home stepper after startup
 
   //test calibration settings
@@ -163,7 +169,7 @@ void rotateToLetter(int toLetter) {
         stepper.setSpeed(stepperSpeed);
         //doing the rotation letterwise
         for (int i = 0; i < diffPosition; i++) {
-          float preciseStep = (float)STEPS / (float)AMOUNTFLAPS;
+          float preciseStep = (float)effectiveSteps / (float)AMOUNTFLAPS;
           int roundedStep = (int)preciseStep;
           missedSteps = missedSteps + ((float)preciseStep - (float)roundedStep);
           if (missedSteps > 1) {
@@ -246,6 +252,20 @@ void getOffset() {
 #endif
 }
 
+//gets steps/revolution from EEPROM in steps
+void getCalSteps() {
+  EEPROM.get(eeAddressSteps, calSteps);
+#ifdef SERIAL_ENABLE
+  Serial.print("CalSteps from EEPROM: ");
+  Serial.println(calSteps);
+#endif
+  if (calSteps > 0 && calSteps < 20000) {
+    effectiveSteps = calSteps;
+  } else {
+    effectiveSteps = STEPS;
+  }
+}
+
 //doing a calibration of the revolver using the hall sensor
 int calibrate(bool initialCalibration) {
 #ifdef SERIAL_ENABLE
@@ -281,7 +301,7 @@ int calibrate(bool initialCalibration) {
       }
       return i;
     }
-    if (i > 3 * STEPS) {
+    if (i > 3 * effectiveSteps) {
       //seems that there is a problem with the marker or the sensor. turn of the motor to avoid overheating.
       displayedLetter = 0;
       desiredLetter = 0;
