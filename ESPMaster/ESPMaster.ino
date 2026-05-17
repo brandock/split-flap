@@ -279,7 +279,8 @@ void setup() {
 #endif
 
 #if USE_MULTICAST == true
-  if (MDNS.begin(mdnsName)) { 
+  if (MDNS.begin(mdnsName)) {
+      MDNS.addService("http", "tcp", 80);
       SerialPrintln("mDNS responder started");
     } else {
       SerialPrintln("Error setting up MDNS responder!");
