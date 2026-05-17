@@ -1,9 +1,86 @@
-/*********
-  Split Flap Arduino Nano Unit
-*********/
+/*
+=====================================================================
+ Split-Flap Slave -- COUNT_MODE measurement diagnostic
+=====================================================================
 
-//#define SERIAL_ENABLE // uncomment for serial debug communication
-//#define TEST_ENABLE   // uncomment for Test mode. Rotates through a few character to make sure unit is working. These characters should be displayed in the correct order: " ", "Z", "A", "U", "N", "?", "0", "1", "2", "9"
+PURPOSE
+  Measures the real steps-per-revolution of a 28BYJ-48 + ULN2003
+  drive using the Hall index. Adds a COUNT mode that finds the magnet
+  three times in succession and prints the step counts between
+  sightings 1->2 and 2->3 to Serial.
+
+  Useful for characterizing 28BYJ-48 motors that ship with inconsistent
+  gear ratios:
+    ~516       -- 1/16 gearbox variant
+    ~2038-2052 -- 1/64 (often 63.68:1)
+    ~500-516   -- other ~1/16ish variants
+  Average several runs; use the nearest integer as STEPS, or store a
+  float (e.g., 501.1875) for flap math and keep the integer for the
+  Stepper constructor.
+
+  After choosing STEPS:
+    - Re-home and recalibrate so EEPROM offset matches the new value.
+    - Keep the missed-steps (fractional) accumulator in flap stepping;
+      it bounds rounding error to <1 full step.
+
+HEADER FLAGS
+  #define serial    -- enable serial debug printing
+  #define test      -- boot-time test sweep through a few characters
+  #define counter   -- enable COUNT_MODE (defaults to enabled here)
+
+  Aliases (compatibility):
+    serial   -> SERIAL_ENABLE
+    test     -> TEST_ENABLE
+    counter  -> COUNT_ENABLE
+  ('counter' instead of 'count' to avoid clashing with EEPROM.h's
+  internal 'count' variable.)
+
+NEW FUNCTION
+  measureMagIntervals() uses the same speed/driver helpers as
+  calibrate(): stepperSpeed, startMotor(), stopMotor(),
+  ROTATIONDIRECTION. Assumes KY-003 style ACTIVE-LOW Hall on
+  HALLPIN. Includes a guard (MAX_STEPS) to avoid infinite loops.
+
+LOOP BEHAVIOR
+  When COUNT_MODE is defined:
+    - On boot: runs measureMagIntervals() once.
+    - Then: any Serial keypress runs it again.
+  When COUNT_MODE is not defined:
+    - Original slave loop runs unchanged.
+
+USAGE NOTES
+  Power safely: dual-powering the Nano's 5V from USB and the on-board
+  regulator at the same time can damage the Nano. Use a data-only USB
+  cable (no +5V) while the board provides 5V; or program with the
+  motor power supply off.
+
+  Open Serial Monitor at BAUDRATE (115200) after reset. Press any
+  key to measure again. Each run prints two counts.
+
+  HALLPIN is ACTIVE-LOW (KY-003). For an active-high sensor, invert
+  the hallActive() predicate inside measureMagIntervals(). Uses
+  modest RPM (e.g., 6-8) so the Hall edges stay clean.
+
+RESTORING NORMAL OPERATION
+  Comment out '#define counter'. The original loop and behavior
+  return with no other edits.
+=====================================================================
+*/
+
+#define serial // uncomment for serial debug communication
+//#define test //uncomment for Test mode. Rotates through a few character to make sure unit is working. These characters should be displayed in the correct order: " ", "Z", "A", "U", "N", "?", "0", "1", "2", "9"
+#define counter         // uncomment to enable COUNT_MODE measurement
+
+// === compatibility aliases (don't edit) ===
+#ifdef serial
+  #define SERIAL_ENABLE
+#endif
+#ifdef test
+  #define TEST_ENABLE
+#endif
+#ifdef counter
+  #define COUNT_ENABLE
+#endif
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -22,7 +99,7 @@
 #define STEPPERPIN2 10
 #define STEPPERPIN3 9
 #define STEPPERPIN4 8
-#define STEPS 2038 //28BYJ-48 stepper, number of steps
+#define STEPS  2038 //28BYJ-48 stepper, number of steps, 516.096
 #define HALLPIN 7 //Pin of hall sensor
 #define AMOUNTFLAPS 45
 
@@ -66,7 +143,7 @@ void setup() {
 
   i2cAddress = getaddress(); //get I2C Address and save in variable
 
-#ifdef SERIAL_ENABLE
+#ifdef serial
   //initialize serial
   Serial.begin(BAUDRATE);
   Serial.println("starting unit");
@@ -83,7 +160,7 @@ void setup() {
   calibrate(true); //home stepper after startup
 
   //test calibration settings
-#ifdef TEST_ENABLE
+#ifdef test
   int calLetters[10] = {0, 26, 1, 21, 14, 43, 30, 31, 32, 39};
   for (int i = 0; i < 10; i++) {
     int currentCalLetter = calLetters[i];
@@ -93,6 +170,27 @@ void setup() {
 #endif
 }
 
+#ifdef COUNT_ENABLE
+void loop() {
+  static bool first = true;
+
+  // run once automatically at boot
+  if (first) {
+    first = false;
+#ifdef SERIAL_ENABLE
+    Serial.println(F("\nCOUNT mode: measuring on boot..."));
+#endif
+    measureMagIntervals();
+  }
+
+  // run again whenever any serial input arrives
+  if (Serial.available() > 0) {
+    while (Serial.available() > 0) Serial.read();  // drain CR/LF etc.
+    measureMagIntervals();
+  }
+}
+#else
+// === original loop stays untouched here ===
 void loop() {
   unsigned long currentMillis = millis();
   if (currentMillis - previousMillis >= WAIT_TIME) {
@@ -101,11 +199,11 @@ void loop() {
     ADCSRA = 0;
     set_sleep_mode (SLEEP_MODE_PWR_DOWN);
     sleep_enable();
-#ifdef SERIAL_ENABLE
+#ifdef serial
     digitalWrite (LED_BUILTIN, LOW); // shuts off LED when starting to sleep, for debugging
 #endif
     sleep_cpu ();
-#ifdef SERIAL_ENABLE
+#ifdef serial
     digitalWrite (LED_BUILTIN, HIGH); // turns on LED when waking up, for debugging
 #endif
     sleep_disable();
@@ -123,7 +221,7 @@ void loop() {
   if (displayedLetter != receivedNumber)
   {
     /*
-      #ifdef SERIAL_ENABLE
+      #ifdef serial
       Serial.print("Value over serial received: ");
       Serial.print(receivedNumber);
       Serial.print(" Letter: ");
@@ -135,6 +233,7 @@ void loop() {
     rotateToLetter(receivedNumber);
   }
 }
+#endif
 
 //rotate to letter
 void rotateToLetter(int toLetter) {
@@ -146,7 +245,7 @@ void rotateToLetter(int toLetter) {
     int posCurrentLetter = -1;
     posCurrentLetter = displayedLetter;
     //int amountLetters = sizeof(letters) / sizeof(String);
-#ifdef SERIAL_ENABLE
+#ifdef serial
     Serial.print("go to letter: ");
     Serial.println(letters[toLetter]);
 #endif
@@ -154,7 +253,7 @@ void rotateToLetter(int toLetter) {
     if (posLetter > -1) { //check if letter exists
       //check if letter is on higher index, then no full rotaion is needed
       if (posLetter >= posCurrentLetter) {
-#ifdef SERIAL_ENABLE
+#ifdef serial
         Serial.println("direct");
 #endif
         //go directly to next letter, get steps from current letter to target letter
@@ -175,7 +274,7 @@ void rotateToLetter(int toLetter) {
       }
       else {
         //full rotation is needed, good time for a calibration
-#ifdef SERIAL_ENABLE
+#ifdef serial
         Serial.println("full rotation incl. calibration");
 #endif
         calibrate(false); //calibrate revolver and do not stop motor
@@ -199,7 +298,7 @@ void rotateToLetter(int toLetter) {
       stopMotor();
     }
     else {
-#ifdef SERIAL_ENABLE
+#ifdef serial
       Serial.println("letter unknown, go to space");
 #endif
       desiredLetter = 0;
@@ -221,7 +320,7 @@ void receiveLetter(int numBytes) {
 void requestEvent() {
   Wire.write(currentlyrotating); //send unit status to master
   /*
-    #ifdef SERIAL_ENABLE
+    #ifdef serial
     Serial.print("Status ");
     Serial.print(currentlyrotating);
     Serial.print(" sent to master");
@@ -239,7 +338,7 @@ int getaddress() {
 //gets magnet sensor offset from EEPROM in steps
 void getOffset() {
   EEPROM.get(eeAddress, calOffset);
-#ifdef SERIAL_ENABLE
+#ifdef serial
   Serial.print("CalOffset from EEPROM: ");
   Serial.print(calOffset);
   Serial.println();
@@ -248,7 +347,7 @@ void getOffset() {
 
 //doing a calibration of the revolver using the hall sensor
 int calibrate(bool initialCalibration) {
-#ifdef SERIAL_ENABLE
+#ifdef serial
   Serial.println("calibrate revolver");
 #endif
   currentlyrotating = 1; //set active state to active
@@ -272,7 +371,7 @@ int calibrate(bool initialCalibration) {
       stepper.step(ROTATIONDIRECTION * calOffset);
       displayedLetter = 0;
       missedSteps = 0;
-#ifdef SERIAL_ENABLE
+#ifdef serial
       Serial.println("revolver calibrated");
 #endif
       //Only stop motor for initial calibration
@@ -286,7 +385,7 @@ int calibrate(bool initialCalibration) {
       displayedLetter = 0;
       desiredLetter = 0;
       reachedMarker = true;
-#ifdef SERIAL_ENABLE
+#ifdef serial
       Serial.println("calibration revolver failed");
 #endif
       stopMotor();
@@ -296,6 +395,97 @@ int calibrate(bool initialCalibration) {
   }
   return i;
 }
+
+// Measure steps between three successive magnet detections.
+// Prints: "Count 1-2 = <N>" and "Count 2-3 = <N2>"
+// Assumes KY-003 style ACTIVE-LOW hall output (0 when over magnet).
+void measureMagIntervals() {
+  const long MAX_STEPS = 4L * STEPS;   // safety guard per segment
+
+#ifdef SERIAL_ENABLE
+  Serial.println(F("Measuring steps between magnets..."));
+#endif
+
+  currentlyrotating = 1;
+  startMotor();
+  stepper.setSpeed(stepperSpeed);
+
+  auto hallActive = []() -> bool {
+    return digitalRead(HALLPIN) == LOW;   // ACTIVE-LOW
+  };
+
+  auto stepOne = [&]() {
+    stepper.step(ROTATIONDIRECTION * 1);
+  };
+
+  // -- Step out of the magnet zone before counting --
+  {
+    long guard = 0;
+    while (hallActive() && guard++ < MAX_STEPS) stepOne();
+  }
+
+  // — Advance to the FIRST rising edge (inactive -> active) —
+  {
+    bool prev = false; // inactive
+    long guard = 0;
+    while (guard++ < MAX_STEPS) {
+      bool cur = hallActive();
+      if (!prev && cur) break;  // rising edge = first magnet
+      prev = cur;
+      stepOne();
+    }
+  }
+
+  // Leave the magnet zone so the next rising edge is a full cycle away
+  {
+    long guard = 0;
+    while (hallActive() && guard++ < MAX_STEPS) stepOne();
+  }
+
+  // — Count steps from FIRST to SECOND rising edge —
+  long count12 = 0;
+  {
+    bool prev = false; // inactive
+    long guard = 0;
+    while (guard++ < MAX_STEPS) {
+      bool cur = hallActive();
+      if (!prev && cur) break;  // second rising edge
+      prev = cur;
+      stepOne();
+      count12++;
+    }
+  }
+
+  // Leave second magnet zone
+  {
+    long guard = 0;
+    while (hallActive() && guard++ < MAX_STEPS) stepOne();
+  }
+
+  // — Count steps from SECOND to THIRD rising edge —
+  long count23 = 0;
+  {
+    bool prev = false; // inactive
+    long guard = 0;
+    while (guard++ < MAX_STEPS) {
+      bool cur = hallActive();
+      if (!prev && cur) break;  // third rising edge
+      prev = cur;
+      stepOne();
+      count23++;
+    }
+  }
+
+#ifdef SERIAL_ENABLE
+  Serial.print(F("Count 1-2 = ")); Serial.println(count12);
+  Serial.print(F("Count 2-3 = ")); Serial.println(count23);
+#endif
+
+  // brief hold to kill inertia, then release
+  delay(100);
+  stopMotor();
+}
+
 
 //switching off the motor driver
 void stopMotor() {
@@ -308,7 +498,7 @@ void stopMotor() {
   digitalWrite(STEPPERPIN2, LOW);
   digitalWrite(STEPPERPIN3, LOW);
   digitalWrite(STEPPERPIN4, LOW);
-#ifdef SERIAL_ENABLE
+#ifdef serial
   Serial.println("Motor Stop");
 #endif
   currentlyrotating = 0; //set active state to not active
@@ -316,7 +506,7 @@ void stopMotor() {
 }
 
 void startMotor() {
-#ifdef SERIAL_ENABLE
+#ifdef serial
   Serial.println("Motor Start");
 #endif
   currentlyrotating = 1; //set active state to active
