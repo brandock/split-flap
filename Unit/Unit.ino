@@ -1,75 +1,10 @@
-/*
-=====================================================================
- Split-Flap Slave -- COUNT_MODE measurement diagnostic
-=====================================================================
-
-PURPOSE
-  Measures the real steps-per-revolution of a 28BYJ-48 + ULN2003
-  drive using the Hall index. Adds a COUNT mode that finds the magnet
-  three times in succession and prints the step counts between
-  sightings 1->2 and 2->3 to Serial.
-
-  Useful for characterizing 28BYJ-48 motors that ship with inconsistent
-  gear ratios:
-    ~516       -- 1/16 gearbox variant
-    ~2038-2052 -- 1/64 (often 63.68:1)
-    ~500-516   -- other ~1/16ish variants
-  Average several runs; use the nearest integer as STEPS, or store a
-  float (e.g., 501.1875) for flap math and keep the integer for the
-  Stepper constructor.
-
-  After choosing STEPS:
-    - Re-home and recalibrate so EEPROM offset matches the new value.
-    - Keep the missed-steps (fractional) accumulator in flap stepping;
-      it bounds rounding error to <1 full step.
-
-HEADER FLAGS
-  #define serial    -- enable serial debug printing
-  #define test      -- boot-time test sweep through a few characters
-  #define counter   -- enable COUNT_MODE (defaults to enabled here)
-
-  Aliases (compatibility):
-    serial   -> SERIAL_ENABLE
-    test     -> TEST_ENABLE
-    counter  -> COUNT_ENABLE
-  ('counter' instead of 'count' to avoid clashing with EEPROM.h's
-  internal 'count' variable.)
-
-NEW FUNCTION
-  measureMagIntervals() uses the same speed/driver helpers as
-  calibrate(): stepperSpeed, startMotor(), stopMotor(),
-  ROTATIONDIRECTION. Assumes KY-003 style ACTIVE-LOW Hall on
-  HALLPIN. Includes a guard (MAX_STEPS) to avoid infinite loops.
-
-LOOP BEHAVIOR
-  When COUNT_MODE is defined:
-    - On boot: runs measureMagIntervals() once.
-    - Then: any Serial keypress runs it again.
-  When COUNT_MODE is not defined:
-    - Original slave loop runs unchanged.
-
-USAGE NOTES
-  Power safely: dual-powering the Nano's 5V from USB and the on-board
-  regulator at the same time can damage the Nano. Use a data-only USB
-  cable (no +5V) while the board provides 5V; or program with the
-  motor power supply off.
-
-  Open Serial Monitor at BAUDRATE (115200) after reset. Press any
-  key to measure again. Each run prints two counts.
-
-  HALLPIN is ACTIVE-LOW (KY-003). For an active-high sensor, invert
-  the hallActive() predicate inside measureMagIntervals(). Uses
-  modest RPM (e.g., 6-8) so the Hall edges stay clean.
-
-RESTORING NORMAL OPERATION
-  Comment out '#define counter'. The original loop and behavior
-  return with no other edits.
-=====================================================================
-*/
+/*********
+  Split Flap Arduino Nano Unit
+*********/
 
 #define serial // uncomment for serial debug communication
-//#define test //uncomment for Test mode. Rotates through a few character to make sure unit is working. These characters should be displayed in the correct order: " ", "Z", "A", "U", "N", "?", "0", "1", "2", "9"
-#define counter         // uncomment to enable COUNT_MODE measurement
+#define test //uncomment for Test mode. Rotates through a few character to make sure unit is working. These characters should be displayed in the correct order: " ", "Z", "A", "U", "N", "?", "0", "1", "2", "9"
+//#define counter         // uncomment to enable COUNT_MODE measurement
 
 // === compatibility aliases (don't edit) ===
 #ifdef serial
@@ -99,7 +34,7 @@ RESTORING NORMAL OPERATION
 #define STEPPERPIN2 10
 #define STEPPERPIN3 9
 #define STEPPERPIN4 8
-#define STEPS  2038 //28BYJ-48 stepper, number of steps, 516.096
+#define STEPS  512 //28BYJ-48 stepper, number of steps, 516.096
 #define HALLPIN 7 //Pin of hall sensor
 #define AMOUNTFLAPS 45
 
